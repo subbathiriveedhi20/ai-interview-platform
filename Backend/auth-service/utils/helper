@@ -1,0 +1,123 @@
+const { Client } = require("pg");
+const jwt = require("jsonwebtoken");
+const { Sequelize, DataTypes } = require("sequelize");
+const Tenant = require("../models/tenant.model");
+
+const createTenantDatabase = async (dbName) => {
+  const client = new Client({
+    user: process.env.MASTER_DB_USER,
+    host: process.env.MASTER_DB_HOST,
+    password: process.env.MASTER_DB_PASSWORD,
+    port: process.env.MASTER_DB_PORT,
+    database: "postgres",
+  });
+
+  await client.connect();
+
+  await client.query(`CREATE DATABASE ${dbName}`);
+
+  await client.end();
+};
+
+const createTenantTables = async (databaseName) => {
+  try {
+    console.log("STEP 1:", databaseName);
+
+    const sequelize = new Sequelize(
+      databaseName,
+      process.env.MASTER_DB_USER,
+      process.env.MASTER_DB_PASSWORD,
+      {
+        host: process.env.MASTER_DB_HOST,
+        port: process.env.MASTER_DB_PORT,
+        dialect: "postgres",
+        logging: console.log,
+      },
+    );
+
+    console.log("STEP 2: Sequelize Created");
+
+    await sequelize.authenticate();
+
+    console.log("STEP 3: PostgreSQL Connected");
+
+    sequelize.define(
+      "users",
+      {
+        name: {
+          type: DataTypes.STRING,
+          allowNull: false,
+        },
+        email: {
+          type: DataTypes.STRING,
+          unique: true,
+        },
+        password: {
+          type: DataTypes.STRING,
+        },
+        role: {
+          type: DataTypes.STRING,
+          defaultValue: "ADMIN",
+        },
+      },
+      {
+        timestamps: true,
+      },
+    );
+
+    console.log("STEP 4: Model Defined");
+
+    await sequelize.sync({ alter: true });
+
+    console.log("STEP 5: Sync Completed");
+
+    await sequelize.close();
+
+    console.log("STEP 6: Connection Closed");
+  } catch (error) {
+    console.error("CREATE TENANT TABLE ERROR =>", error);
+    throw error;
+  }
+};
+
+const getTenantConnection = (databaseName) => {
+  return new Sequelize(
+    databaseName,
+    process.env.MASTER_DB_USER,
+    process.env.MASTER_DB_PASSWORD,
+    {
+      host: process.env.MASTER_DB_HOST,
+      port: process.env.MASTER_DB_PORT,
+      dialect: "postgres",
+      logging: false,
+    },
+  );
+};
+
+const getTenantDatabase = async (tenantCode) => {
+  const tenant = await Tenant.findOne({
+    where: {
+      tenant_code: tenantCode,
+    },
+  });
+
+  if (!tenant) {
+    throw new Error("Tenant not found");
+  }
+
+  return tenant.database_name;
+};
+
+const generateToken = (payload) => {
+  return jwt.sign(payload, process.env.JWT_SECRET, {
+    expiresIn: "1d",
+  });
+};
+
+module.exports = {
+  createTenantDatabase,
+  createTenantTables,
+  getTenantConnection,
+  getTenantDatabase,
+  generateToken,
+};
